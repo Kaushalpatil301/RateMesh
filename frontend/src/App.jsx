@@ -214,7 +214,7 @@ export default function App() {
         <div className="brand">
           <div className="logo-icon" aria-hidden="true">💱</div>
           <div>
-            <h1>ForexPulse</h1>
+            <h1>RateMesh</h1>
             <p className="subtitle">Resilient Currency Aggregation & Trust Engine</p>
           </div>
         </div>
