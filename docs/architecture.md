@@ -1,65 +1,46 @@
-# System Architecture & Failure Modes
+# RateMesh Architecture & Failure Modes
 
-This document details the internal resilience mechanisms, concurrency safeguards, and consensus algorithms that power **ForexPulse**.
+This document details the request lifecycle, concurrency shielding, mathematical consensus, and degraded-state guarantees that power **RateMesh**.
 
 ---
 
 ## 1. Request Lifecycle & Concurrency Shielding
 
-When requests hit the `/api/rates` endpoint, they pass through a 4-stage resilience pipeline:
+Requests to `GET /api/rates` pass through a multi-stage resilience pipeline (`backend/server.js`):
 
-```
-Incoming Request
-      │
-      ▼
-[Stage 1: Whitelist Guard] ──(Invalid)──> 400 Bad Request
-      │
-      ▼
-[Stage 2: 5-Minute Memory Cache Hit?] ──(Hit < 300s)──> Return Cached (<5ms)
-      │
-      ▼
-[Stage 3: In-Flight Deduplication] 
-      ├── Promise already running for base? ──(Yes)──> Await existing Promise
-      └── New Promise created and stored in inflight Map
-            │
-            ▼
-      [Parallel Query via Promise.allSettled]
-            ├── open.er-api.com (timeout: 3000ms)
-            ├── jsDelivr CDN / fawazahmed0 (timeout: 3000ms)
-            ├── frankfurter.dev ECB (timeout: 3000ms)
-            └── Open Exchange Rates (optional hourly, timeout: 3000ms)
-            │
-            ▼
-[Stage 4: Mathematical Consensus & Outlier Filter]
-      │
-      ▼
-Update In-Memory Cache (TTL: 300s) & Resolve In-Flight Requests
-```
+1. **Rate Limiter (`backend/rateLimiter.js`):** Enforces a sliding window of `120` requests per minute per client IP.
+2. **Input & Whitelist Guard (`backend/validator.js`):** Validates `base`, `symbols`, `intent`, and `amount` with Zod against the supported ISO-4217 currency whitelist (`400 INVALID_INPUT` on bad input).
+3. **SWR Memory Cache & Deduplication (`backend/cache.js`):**
+   - **Fresh Window (`< 3 min`):** Returns cached rates immediately.
+   - **Stale-While-Revalidate Window (`3–5 min`):** Returns the cached snapshot immediately and triggers an asynchronous background refresh.
+   - **Cache Miss (`> 5 min` or cold start):** Collapses concurrent requests for the same `base` currency into a single `inflight` promise so upstream rate limits are protected under traffic spikes.
+4. **Parallel Multi-Source Fetch (`backend/aggregate.js`, `backend/sources.js`):**
+   - Queries `open.er-api.com`, `fawazahmed0/currency-api`, `frankfurter (ECB)`, and optional `openexchangerates` concurrently via `Promise.allSettled`.
+   - Each provider enforces a `3,000ms` `AbortSignal.timeout`, Zod payload validation, bounded retries (`maxRetries: 1`, `baseBackoffMs: 150`), and a per-provider `CircuitBreaker` (`failureThreshold: 3`, `cooldownMs: 25000`).
+5. **Boot Warm-Up & Last-Known-Good Fallback:** Pre-warms `USD`, `EUR`, and `GBP` on server boot and falls back to the last cached snapshot (`degraded: true`) if all live providers fail simultaneously.
 
 ---
 
-## 2. Mathematical Consensus & Anomaly Detection
+## 2. Mathematical Consensus & Outlier Rejection
 
-Public rates occasionally suffer from inverted ratios or temporary upstream bugs. To eliminate single-point-of-failure corruption without manual intervention:
+When multiple providers return rates for the same target currency (`backend/consensus.js`):
 
-1. **Timestamp Sorting:** All successful provider responses are collected. For each currency pair, rates are sorted by timestamp:
-   $$\text{Primary} = \arg\max_{s} (\text{asOf}_s)$$
-2. **Peer Median Calculation:** The median of all remaining peer rates is calculated:
-   $$M = \text{median}(\text{rest})$$
-3. **Outlier Thresholding ($>2\%$ Rule):**
-   $$\text{Deviation} = \frac{|\text{Rate}_{\text{primary}} - M|}{M}$$
-   - **Deviation $\le 0.02$:** Primary rate accepted as verified consensus.
-   - **Deviation $> 0.02$:** Primary rate rejected as anomalous. Overridden with $\text{median}(\text{all rates})$, flagged with `disputed: true`, and annotated in the UI with a `⚠️ median` badge.
+1. **Live Feed Prioritization:** Validated live high-intent rates take priority when available.
+2. **Median & MAD Calculation:** For multi-source free feeds, the engine computes the median $M = \text{median}(r_1, \dots, r_n)$ and Median Absolute Deviation:
+   $$\text{MAD} = \text{median}(|r_i - M|)$$
+3. **Modified Z-Score & Deviation Rule:**
+   $$Z_i = \frac{0.6745 \times |r_i - M|}{\text{MAD}}$$
+   - A source is rejected as an outlier if $Z_i > 3.5$ or its relative deviation from $M$ exceeds $2\%$.
+   - When an outlier is detected (or two remaining sources diverge by $> 2\%$), the engine falls back to the mathematical median of the available rates, marks `disputed: true`, and exposes that flag to the UI.
 
 ---
 
-## 3. Comprehensive Degraded State Matrix
+## 3. Degraded-State Matrix
 
-| Scenario | Upstream Status | Cache Status | User Experience | HTTP Status |
+| Scenario | Upstream Status | Cache Status | API & UI Behavior | HTTP Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Normal State** | 3/3 Healthy | Warm (<5m) or Fresh Fetch | 🟢 `Up to date` badge, dual timestamps, instant load. | `200 OK` |
-| **Single Source Outage** | 1 failed, 2 healthy | Resolved live | 🟢 Clean rates shown. Footer quietly logs: `Active: 2/3 (frankfurter unavailable)`. | `200 OK` |
-| **Corrupted Upstream Feed** | 1 rogue ($>2\%$ off) | Resolved live | 🟢 Consensus rate shown with subtle `⚠️ median` indicator. Zero errors. | `200 OK` |
-| **Total Cloud/Network Outage** | 3/3 Unreachable | Cache available (>5m old) | 🟡 **Last-Known-Good Served.** Amber banner explains: *"Providers temporarily unreachable. Showing verified rates from 14 mins ago."* | `200 OK` (degraded) |
-| **Cold Boot Total Outage** | 3/3 Unreachable | Cache empty | 🔴 Branded error card with an actionable **"Retry Connection"** button. | `503 Service Unavailable` |
-
+| **Healthy** | All active | Warm or fresh fetch | Green freshness badge with dual timestamps (`asOf` and `lastCheckedAt`) | `200 OK` |
+| **Partial Provider Outage** | 1+ failed, others healthy | Resolved live | Healthy feeds merged seamlessly; `meta.sourcesFailed` lists unavailable feeds | `200 OK` |
+| **Anomalous Provider Rate** | Outlier detected | Resolved live | Outlier rejected; median consensus applied with `disputed: true` | `200 OK` |
+| **Total Upstream Outage** | All unreachable | Previous snapshot exists | Serves last-known-good snapshot with `degraded: true` and warning banner | `200 OK` |
+| **Cold-Start Total Outage** | All unreachable | Empty | Returns structured `ALL_SOURCES_DOWN` payload with retry UI action | `503` |

@@ -31,7 +31,7 @@ jobs:
         working-directory: ./backend
         run: npm ci
 
-      - name: Run Backend Reliability Test Suite (FP-21 to FP-34)
+      - name: Run Backend Reliability Test Suite
         working-directory: ./backend
         run: npm test
 
@@ -42,4 +42,3 @@ jobs:
       - name: Build Frontend Production Bundle
         working-directory: ./frontend
         run: npm run build
-
