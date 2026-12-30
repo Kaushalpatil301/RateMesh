@@ -2,3 +2,14 @@ node_modules
 dist
 .env
 .data
+
+# Local AI / design tooling (do not commit)
+.agent/
+.agents/
+.claude/
+.gemini/
+.opencode/
+.impeccable/
+.github/agents/
+.github/hooks/
+.github/skills/
