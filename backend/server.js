@@ -12,6 +12,14 @@ import { PROVIDER_CIRCUIT_BREAKERS, PROVIDER_METRICS } from './sources.js';
 export const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Honor reverse-proxy headers (e.g., Render, Nginx) so per-IP rate limiting is accurate
+const trustProxy = process.env.TRUST_PROXY === 'false'
+  ? false
+  : Number.isNaN(Number(process.env.TRUST_PROXY))
+  ? 1
+  : Number(process.env.TRUST_PROXY);
+app.set('trust proxy', trustProxy);
+
 // FP-17: Configurable, Secure CORS
 const allowedOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()) : ['*'];
 
@@ -154,7 +162,7 @@ app.get('/api/rates', async (req, res) => {
         ? 'Rates are a bit behind (weekend/holiday lag). Free rates update about once a day.'
         : degraded
         ? 'Some providers are temporarily down; rates were cross-checked from the remaining feeds.'
-        : 'Free-tier rates update about once a day. Upgrade to Pro for sub-second live streaming.';
+        : 'Public reference feeds update daily. Configure OXR_APP_ID or PREMIUM_API_URL for higher-frequency data.';
 
     res.json({
       base,
@@ -165,7 +173,7 @@ app.get('/api/rates', async (req, res) => {
         status,
         freshnessLabel:
           status === 'live'
-            ? 'Live Interbank Rate'
+            ? 'Live Authenticated Rate'
             : sourcesOk.some((s) => s.includes('hourly'))
             ? 'Hourly Market Rate'
             : status === 'fresh'
@@ -224,7 +232,7 @@ if (fs.existsSync(dist)) {
 const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
 if (isMainModule) {
   app.listen(PORT, () => {
-    console.log(`ForexPulse API running on :${PORT}`);
+    console.log(`RateMesh API running on :${PORT}`);
     warmupCache();
   });
 }

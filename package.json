@@ -1,7 +1,7 @@
 {
-  "name": "forex-rate-tracker",
-  "version": "1.0.0",
-  "description": "Resilient Real-Time Forex Data Aggregation Service",
+  "name": "ratemesh",
+  "version": "1.2.1",
+  "description": "Fault-tolerant FX rate aggregator with Median/MAD consensus, circuit breakers, and SWR request deduplication",
   "private": true,
   "scripts": {
     "install:all": "npm install --prefix backend && npm install --prefix frontend",

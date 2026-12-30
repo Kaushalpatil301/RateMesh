@@ -26,9 +26,9 @@ GET /api/rates?base=USD&symbols=EUR,INR&intent=high&amount=1000
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `base` | `string` | `USD` | 3-letter ISO-4217 base currency validated against `ALLOWED_CURRENCIES`. |
-| `symbols` | `string` | Default major pairs | Comma-separated target currency codes. |
-| `intent` | `string` | `none` | Pass `high` on explicit refreshes or high-value conversions to attempt live quota routing. |
-| `amount` | `number` | — | Optional positive amount to return precomputed `converted` values. |
+| `symbols` | `string` | First 10 supported pairs | Comma-separated target currency codes. |
+| `intent` | `string` | `normal` | Pass `high` on explicit refreshes or high-value conversions to attempt optional authenticated live routing. |
+| `amount` | `number` | `1` | Non-negative amount (up to `1e12`) used to compute `converted` values. |
 
 #### Response (`200 OK`)
 ```json
@@ -64,6 +64,6 @@ GET /api/rates?base=USD&symbols=EUR,INR&intent=high&amount=1000
 ```
 
 #### Error Codes
-- `400 INVALID_INPUT` — Invalid currency code, negative amount, or malformed query parameter.
-- `429` — Client exceeded the `120 req/min` rate limit window.
+- `400 INVALID_INPUT` — Invalid currency code, negative amount, unsupported symbols, or malformed query parameter.
+- `429 RATE_LIMIT_EXCEEDED` — Client exceeded the `120 req/min` rate limit window (`Retry-After` header included).
 - `503 ALL_SOURCES_DOWN` — All upstream providers failed on a cold cache.

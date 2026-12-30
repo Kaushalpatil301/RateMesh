@@ -1,0 +1,44 @@
+{
+  "name": "ratemesh-client",
+  "version": "1.2.1",
+  "description": "Zero-dependency JavaScript/TypeScript client for RateMesh FX rate aggregation servers",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "forex",
+    "fx",
+    "currency",
+    "exchange-rates",
+    "ratemesh",
+    "resilience"
+  ],
+  "author": "Kaushal Patil <kaushalpatil301@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kaushalpatil301/RateMesh.git",
+    "directory": "packages/ratemesh-client"
+  },
+  "bugs": {
+    "url": "https://github.com/Kaushalpatil301/RateMesh/issues"
+  },
+  "homepage": "https://github.com/Kaushalpatil301/RateMesh#readme",
+  "engines": {
+    "node": ">=18"
+  }
+}

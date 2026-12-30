@@ -8,12 +8,32 @@ const fetchWithTimeout = async (url, ms = 3000) => {
   return res.json();
 };
 
+const normalizeRateMap = (rawRates) => Object.fromEntries(
+  Object.entries(rawRates)
+    .filter(([k]) => /^[A-Za-z]{3}$/.test(k))
+    .map(([k, v]) => [k.toUpperCase(), Number(v)])
+);
+
+const parseDateTimestamp = (dateStr) => {
+  if (!dateStr) return Date.now();
+  const parsed = Date.parse(dateStr);
+  return Number.isFinite(parsed) ? parsed : Date.now();
+};
+
 export const PROVIDER_CIRCUIT_BREAKERS = {
   'open.er-api.com': new CircuitBreaker('open.er-api.com', { failureThreshold: 3, cooldownMs: 25000 }),
   'fawazahmed0/currency-api': new CircuitBreaker('fawazahmed0/currency-api', { failureThreshold: 3, cooldownMs: 25000 }),
   'frankfurter (ECB)': new CircuitBreaker('frankfurter (ECB)', { failureThreshold: 3, cooldownMs: 25000 }),
   'openexchangerates (hourly)': new CircuitBreaker('openexchangerates (hourly)', { failureThreshold: 3, cooldownMs: 25000 })
 };
+
+export function resetCircuitBreakers() {
+  for (const breaker of Object.values(PROVIDER_CIRCUIT_BREAKERS)) {
+    breaker.state = 'CLOSED';
+    breaker.consecutiveFailures = 0;
+    breaker.lastFailureTime = 0;
+  }
+}
 
 export const PROVIDER_METRICS = {
   latencies: {},
@@ -40,11 +60,7 @@ export const SOURCES = [
           throw new Error('Invalid payload structure: missing result or rates');
         }
 
-        const rates = Object.fromEntries(
-          Object.entries(raw.rates)
-            .filter(([k]) => /^[A-Za-z]{3}$/.test(k))
-            .map(([k, v]) => [k.toUpperCase(), Number(v)])
-        );
+        const rates = normalizeRateMap(raw.rates);
 
         const normalized = {
           rates,
@@ -82,15 +98,11 @@ export const SOURCES = [
           throw new Error('Invalid payload structure: missing currency table');
         }
 
-        const rates = Object.fromEntries(
-          Object.entries(raw[b])
-            .filter(([k]) => /^[A-Za-z]{3}$/.test(k))
-            .map(([k, v]) => [k.toUpperCase(), Number(v)])
-        );
+        const rates = normalizeRateMap(raw[b]);
 
         const normalized = {
           rates,
-          asOf: raw.date ? Date.parse(raw.date) : Date.now()
+          asOf: parseDateTimestamp(raw.date)
         };
 
         const validated = validateProviderData(normalized, 'fawazahmed0/currency-api');
@@ -124,15 +136,11 @@ export const SOURCES = [
         }
 
         const rawRates = { ...raw.rates, [base]: 1 };
-        const rates = Object.fromEntries(
-          Object.entries(rawRates)
-            .filter(([k]) => /^[A-Za-z]{3}$/.test(k))
-            .map(([k, v]) => [k.toUpperCase(), Number(v)])
-        );
+        const rates = normalizeRateMap(rawRates);
 
         const normalized = {
           rates,
-          asOf: raw.date ? Date.parse(raw.date) : Date.now()
+          asOf: parseDateTimestamp(raw.date)
         };
 
         const validated = validateProviderData(normalized, 'frankfurter (ECB)');
@@ -168,7 +176,9 @@ if (process.env.OXR_APP_ID) {
         if (!bRate) throw new Error(`Base ${base} unsupported by OXR`);
 
         const rates = Object.fromEntries(
-          Object.entries(raw.rates).map(([k, v]) => [k, Number(v) / bRate])
+          Object.entries(raw.rates)
+            .filter(([k]) => /^[A-Za-z]{3}$/.test(k))
+            .map(([k, v]) => [k.toUpperCase(), Number(v) / bRate])
         );
 
         const normalized = {

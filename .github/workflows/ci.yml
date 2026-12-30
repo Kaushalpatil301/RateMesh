@@ -24,8 +24,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
           cache-dependency-path: |
-            backend/package.json
-            frontend/package.json
+            backend/package-lock.json
+            frontend/package-lock.json
 
       - name: Install Backend Dependencies
         working-directory: ./backend
@@ -33,6 +33,10 @@ jobs:
 
       - name: Run Backend Reliability Test Suite
         working-directory: ./backend
+        run: npm test
+
+      - name: Run Client Package Test Suite
+        working-directory: ./packages/ratemesh-client
         run: npm test
 
       - name: Install Frontend Dependencies

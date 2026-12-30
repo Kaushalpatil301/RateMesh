@@ -14,7 +14,7 @@ export class QuotaStore {
   }
 
   init() {
-    this.rollDay();
+    this.day = this.getTodayString();
     this.load();
   }
 
@@ -48,6 +48,7 @@ export class QuotaStore {
   }
 
   persist() {
+    let tmpPath;
     try {
       const dir = path.dirname(this.storagePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -56,8 +57,13 @@ export class QuotaStore {
         used: this.used,
         perUser: Object.fromEntries(this.perUser)
       });
-      fs.writeFileSync(this.storagePath, payload, 'utf8');
+      tmpPath = `${this.storagePath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, this.storagePath);
     } catch {
+      if (tmpPath) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+      }
       // Non-fatal if filesystem is read-only
     }
   }

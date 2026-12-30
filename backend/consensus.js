@@ -65,40 +65,46 @@ export function mergeSources(sourcesOk, symbols) {
     // FP-02: Robust Consensus using Median & MAD
     let finalRate = primary.rate;
     let finalSource = primary.source;
+    let finalAsOf = primary.asOf;
     let isDisputed = false;
+    let agreeingCount = candidates.length;
 
     if (candidates.length >= 2) {
       const allRates = candidates.map((c) => c.rate);
       const medianRate = calculateMedian(allRates);
       const mad = calculateMAD(allRates, medianRate);
-      const relDev = Math.abs(primary.rate - medianRate) / medianRate;
 
-      // Robust outlier check: modified Z-score if MAD > 0, else relative deviation
-      let isOutlier = false;
-      if (mad > 0) {
-        const modifiedZ = (0.6745 * Math.abs(primary.rate - medianRate)) / mad;
-        isOutlier = modifiedZ > 3.5 || relDev > RELATIVE_DEVIATION_THRESHOLD;
-      } else {
-        isOutlier = relDev > RELATIVE_DEVIATION_THRESHOLD;
-      }
+      const isCandidateOutlier = (rate) => {
+        const relDev = Math.abs(rate - medianRate) / medianRate;
+        if (mad > 0) {
+          const modifiedZ = (0.6745 * Math.abs(rate - medianRate)) / mad;
+          return modifiedZ > 3.5 || relDev > RELATIVE_DEVIATION_THRESHOLD;
+        }
+        return relDev > RELATIVE_DEVIATION_THRESHOLD;
+      };
 
-      if (isOutlier) {
+      const agreeing = candidates.filter((c) => !isCandidateOutlier(c.rate));
+      agreeingCount = agreeing.length;
+
+      if (isCandidateOutlier(primary.rate)) {
         finalRate = medianRate;
         finalSource = 'median consensus';
         isDisputed = true;
+        finalAsOf = agreeing.length
+          ? Math.round(calculateMedian(agreeing.map((c) => c.asOf)))
+          : Math.round(calculateMedian(candidates.map((c) => c.asOf)));
       }
     }
 
-    const curAsOf = primary.asOf;
-    perCurrencyAsOf.push(curAsOf);
+    perCurrencyAsOf.push(finalAsOf);
 
     rates[sym] = {
       rate: Number(finalRate),
       source: finalSource,
-      asOf: curAsOf,
-      ageSeconds: Math.max(0, Math.round((Date.now() - curAsOf) / 1000)),
-      freshness: getFreshnessCategory(curAsOf),
-      agreeingSources: candidates.length,
+      asOf: finalAsOf,
+      ageSeconds: Math.max(0, Math.round((Date.now() - finalAsOf) / 1000)),
+      freshness: getFreshnessCategory(finalAsOf),
+      agreeingSources: agreeingCount,
       disputed: isDisputed,
       isPremium: false
     };

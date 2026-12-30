@@ -1,6 +1,7 @@
 {
-  "name": "fx-backend",
-  "version": "1.0.0",
+  "name": "ratemesh-backend",
+  "version": "1.2.1",
+  "description": "RateMesh Express API, consensus engine, circuit breakers, and SWR cache",
   "type": "module",
   "main": "server.js",
   "scripts": {

@@ -3,14 +3,15 @@ import { defaultQuotaStore } from './quotaStore.js';
 import { validateProviderData } from './validator.js';
 
 export const getPremiumStatus = () => {
+  const hasKey = Boolean(process.env.PREMIUM_API_KEY || process.env.EXCHANGERATE_API_KEY);
   return {
-    enabled: Boolean(process.env.PREMIUM_API_URL || process.env.EXCHANGERATE_API_KEY),
+    enabled: Boolean(process.env.PREMIUM_API_URL || hasKey),
     ...defaultQuotaStore.getStatus()
   };
 };
 
 export async function tryPremium(base, clientId = 'anonymous') {
-  const premiumKey = process.env.EXCHANGERATE_API_KEY || process.env.PREMIUM_API_KEY;
+  const premiumKey = process.env.PREMIUM_API_KEY || process.env.EXCHANGERATE_API_KEY;
   const isEnabled = Boolean(process.env.PREMIUM_API_URL || premiumKey);
 
   if (!isEnabled) {
@@ -28,11 +29,17 @@ export async function tryPremium(base, clientId = 'anonymous') {
     const headers = { 'Content-Type': 'application/json' };
 
     if (!url && premiumKey) {
-      // Use authenticated ExchangeRate-API v6 endpoint as the premium live engine
+      // Use authenticated ExchangeRate-API v6 endpoint as the optional live engine
       url = `https://v6.exchangerate-api.com/v6/${premiumKey}/latest/${base}`;
-    } else if (premiumKey) {
-      url = `${url}?base=${base}`;
-      headers['Authorization'] = `Bearer ${premiumKey}`;
+    } else if (url) {
+      const parsed = new URL(url);
+      if (!parsed.searchParams.has('base')) {
+        parsed.searchParams.set('base', base);
+      }
+      url = parsed.toString();
+      if (premiumKey) {
+        headers['Authorization'] = `Bearer ${premiumKey}`;
+      }
     }
 
     const res = await fetch(url, {
